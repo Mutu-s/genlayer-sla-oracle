@@ -161,6 +161,49 @@ def test_validator_rejects_inflated_outage(direct_deploy, direct_vm, direct_owne
     assert direct_vm.run_validator() is False
 
 
+def test_validator_rejects_outcome_flipping_within_tolerance(direct_deploy, direct_vm, direct_owner):
+    """Steward fix: a within-tolerance duration that changes the credited tier
+    must be rejected, so the choice of leader cannot decide the money.
+
+    October breach threshold is 45 counted minutes (99.90% of 44640). The leader
+    reads 50 min (breach) and a validator reads 40 min (ok); the two are inside
+    the +/-10 tolerance that _facts_equivalent allows, but they credit
+    differently, so the validator must disagree."""
+    c = deploy(direct_deploy, direct_vm, direct_owner)
+    file(c, direct_vm, start="2026-10-03T14:05", end="2026-10-03T14:55")  # leader: 50 min -> breach
+    direct_vm.clear_mocks()
+    direct_vm.mock_web(STATUS, {"status": 200, "body": "same page"})
+    direct_vm.mock_llm(r".*", llm(start="2026-10-03T14:05", end="2026-10-03T14:45"))  # 40 min -> ok
+    assert direct_vm.run_validator() is False
+
+
+def test_validator_accepts_within_tolerance_same_tier(direct_deploy, direct_vm, direct_owner):
+    """Control: tolerance is preserved when the outcome does not change. Both
+    readings are well under the breach threshold (ok either way), so a small
+    difference is still accepted."""
+    c = deploy(direct_deploy, direct_vm, direct_owner)
+    file(c, direct_vm, start="2026-10-03T14:05", end="2026-10-03T14:25")  # leader: 20 min -> ok
+    direct_vm.clear_mocks()
+    direct_vm.mock_web(STATUS, {"status": 200, "body": "same page"})
+    direct_vm.mock_llm(r".*", llm(start="2026-10-03T14:05", end="2026-10-03T14:33"))  # 28 min -> ok
+    assert direct_vm.run_validator() is True
+
+
+def test_validator_binds_outcome_against_accumulated_downtime(direct_deploy, direct_vm, direct_owner):
+    """The tier binding accounts for downtime already counted in the month. With
+    40 min already counted (still ok), a second incident read as 10 min (total 50
+    -> breach) vs 4 min (total 44 -> ok) is within tolerance but flips the tier,
+    so the validator disagrees."""
+    c = deploy(direct_deploy, direct_vm, direct_owner)
+    file(c, direct_vm, start="2026-10-03T14:05", end="2026-10-03T14:45")  # 40 min, ok so far
+    direct_vm.clear_mocks()
+    file(c, direct_vm, url=URL2, start="2026-10-20T20:00", end="2026-10-20T20:10")  # leader: +10 -> 50 breach
+    direct_vm.clear_mocks()
+    direct_vm.mock_web(STATUS, {"status": 200, "body": "same page"})
+    direct_vm.mock_llm(r".*", llm(start="2026-10-20T20:00", end="2026-10-20T20:04"))  # +4 -> 44 ok
+    assert direct_vm.run_validator() is False
+
+
 def test_validator_rejects_wrong_verdict(direct_deploy, direct_vm, direct_owner):
     c = deploy(direct_deploy, direct_vm, direct_owner)
     file(c, direct_vm)

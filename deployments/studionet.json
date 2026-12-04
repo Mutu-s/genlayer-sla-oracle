@@ -1,24 +1,34 @@
 {
   "network": "studionet",
-  "contract": "0x52F888cBb84e2690fF9695574600CfFB0CdE4c3F",
-  "deploy_tx": "0x2485706a8f101042425905f1fc910e908ed08f2d48364c995216df69485477cf",
+  "contract": "0xc4b5337479fCa64c7720da77452d9f8b4231a485",
+  "_steward_correction": {
+    "correction": "Redeploy of the steward-fixed source. The equivalence check now binds the credited outcome, not just the duration: the leader and each validator must fall in the same billing month and produce the same monthly credit tier (ok/breach/severe) for the service, given downtime already counted that month. A within-tolerance difference that would flip the tier is rejected (re-derived/appealed), so the choice of leader can no longer decide the SLA credit.",
+    "rejection": "Steward: a +/-10 min tolerance could accept both 40 and 50 minutes for one incident, changing a monthly report from no credit to a breach credit.",
+    "regression_tests": [
+      "tests/test_sla_oracle.py::test_validator_rejects_outcome_flipping_within_tolerance",
+      "tests/test_sla_oracle.py::test_validator_binds_outcome_against_accumulated_downtime",
+      "tests/test_sla_oracle.py::test_validator_accepts_within_tolerance_same_tier (control)"
+    ],
+    "supersedes_rejected_contract": "0x52F888cBb84e2690fF9695574600CfFB0CdE4c3F"
+  },
+  "deploy_tx": "0x511bf4ec3ed009570eecc6940c463a019dd98967b5ce8d06cc6c93d69e844f05",
   "deployer": "0xde6F4E2EAD92BE954D5619E1C65B38d5F4E4B1Cc",
-  "register_tx": "0x5d44b3baf114a3436c00071a578fb0da37de2207ecc58b190d83e4b8cbf1c70c",
-  "file_incident_tx": "0xfd289c2d358766adfa3a6a15ba88111b35766ee4b5bfe5c6f094af63e64bda07",
+  "register_tx": "0x82d1d5022c4db02d17ce547a3bb88d56459188f576cdb2ec1240817ff55465a8",
+  "file_incident_tx": "0xa3c3f32dbbc1b2be3ca9a2c35309e78c7f7659c96d6158428b17dc31053a30ac",
   "incident_url": "https://www.githubstatus.com/incidents/qn8mfv6q5hlx",
   "incident": {
     "affected": true,
     "claimant": "0xde6F4E2EAD92BE954D5619E1C65B38d5F4E4B1Cc",
     "end_utc": "2026-11-25T16:52",
-    "outage_minutes": 31,
+    "outage_minutes": 57,
     "period": "2026-11",
-    "start_utc": "2026-11-25T16:21",
-    "summary": "GitHub API Requests experienced degraded performance, reported at 16:21 UTC and mitigated at 16:33 UTC, with the incident resolved at 16:52 UTC.",
+    "start_utc": "2026-11-25T15:55",
+    "summary": "A database load issue caused degraded performance and availability across multiple GitHub products, including API Requests (degraded at 16:21 UTC, mitigated at 16:33 UTC), and the incident was resolve",
     "url": "https://www.githubstatus.com/incidents/qn8mfv6q5hlx"
   },
   "report": {
-    "credit_bps": 0,
-    "downtime_minutes": 31,
+    "credit_bps": 1000,
+    "downtime_minutes": 57,
     "incidents": [
       "https://www.githubstatus.com/incidents/qn8mfv6q5hlx"
     ],
@@ -26,7 +36,7 @@
     "period": "2026-11",
     "service_id": "github-api",
     "target_bps": 9990,
-    "tier": "ok",
-    "uptime_bps": 9992
+    "tier": "breach",
+    "uptime_bps": 9986
   }
 }

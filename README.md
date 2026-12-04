@@ -23,7 +23,8 @@ anyone   ── file_incident(id, https://<status_domain>/incidents/…)
               ├─ every validator renders the page itself (gl.nondet.web.render)
               ├─ LLM → JSON facts {affects_service, resolved, start_utc, end_utc}
               ├─ facts normalised identically by leader and validators
-              └─ gl.vm.run_nondet: validator re-derives and compares with tolerance
+              └─ gl.vm.run_nondet: validator re-derives, compares within tolerance,
+                 and must agree on the same monthly credit tier (not just the minutes)
               │
               ▼ deterministic
            incident stored · minutes added to service|YYYY-MM ledger
@@ -37,6 +38,7 @@ anyone   ── get_period_report(id, "YYYY-MM") → uptime_bps, tier, credit_bp
 | Wording differs between models | Only structured facts are compared; `summary` is never compared |
 | Status pages round times / show local zones | Start and end must each be within **10 min**; times are converted to UTC before comparison |
 | Leader inflates the outage | Validators recompute duration from their own reading: must match within `max(10 min, 10 %)`, and the leader's stored minutes must equal `end − start` of its own times |
+| A within-tolerance difference changes the credit | The **credited outcome is bound, not just the duration**: the leader's minutes and the validator's own must fall in the same billing month and produce the same monthly tier (`ok`/`breach`/`severe`) for the service, given the downtime already counted that month. A tolerated difference that would flip the tier is rejected, so which validator leads can never decide the money — it is re-derived or appealed instead |
 | Wrong verdict (unrelated incident counted) | `affects_service` must match exactly |
 | Unresolved incident, missing times, end ≤ start, > 1 month | Rejected with an `[EVIDENCE]` error; validators agree on a failure **only if they hit the same evidence error** |
 | Page could not be fetched | `[TRANSIENT]`; validators agree only if they also failed to fetch |

@@ -146,6 +146,19 @@ def _facts_equivalent(leader: dict, mine: dict) -> bool:
     return abs(leader["minutes"] - mine["minutes"]) <= slack
 
 
+def _tier(total_min: int, down_min: int, target_bps: int, severe_bps: int) -> str:
+    """The monthly credit tier ('ok' | 'breach' | 'severe') for a given amount
+    of counted downtime. Pure, so the leader, every validator and the public
+    report all derive the credited outcome the same way."""
+    down = min(max(down_min, 0), total_min)
+    uptime_bps = (total_min - down) * BPS // total_min
+    if uptime_bps < severe_bps:
+        return "severe"
+    if uptime_bps < target_bps:
+        return "breach"
+    return "ok"
+
+
 def _error_text(err) -> str:
     if isinstance(err, gl.vm.UserError):
         return err.data if isinstance(err.data, str) else str(err.data)
@@ -236,7 +249,9 @@ class SlaOracle(gl.contract.Contract):
         if key in self.incidents:
             _fail(ERR_EXPECTED, "incident already filed")
 
-        service_name = str(svc.name)  # plain copy for the nondet block
+        service_name = str(svc.name)  # plain copies for the nondet block
+        target_bps = int(svc.target_bps)
+        severe_bps = int(svc.severe_bps)
 
         def leader_fn() -> dict:
             try:
@@ -280,7 +295,35 @@ Return only a JSON object with these keys:
                 mine = leader_fn()
             except gl.vm.UserError:
                 return False  # leader produced facts, we could not: disagree
-            return _facts_equivalent(leader_res.calldata, mine)
+            leader_facts = leader_res.calldata
+            if not _facts_equivalent(leader_facts, mine):
+                return False
+            if not mine["affected"]:
+                return True  # nothing is counted either way
+
+            # Bind the *credited outcome*, not merely the duration. Two readings
+            # that are within tolerance of each other can still sit on opposite
+            # sides of a credit threshold (e.g. 40 vs 50 minutes flipping a month
+            # from "ok" to "breach"), which would let the choice of leader decide
+            # the money. Require the leader's minutes and ours to fall in the same
+            # billing month and produce the same monthly tier for this service,
+            # given the downtime already counted from other incidents. Otherwise
+            # disagree, so the discrepancy is re-derived / appealed instead of paid.
+            if leader_facts["start"][:7] != mine["start"][:7]:
+                return False  # the same incident must fall in the same billing month
+            period = mine["start"][:7]
+            pkey = service_id + "|" + period
+            # Downtime from *other* incidents in the period. During real
+            # consensus this incident is not yet counted; exclude it defensively
+            # in case the method is re-run against committed state.
+            other_down = int(self.downtime.get(pkey, u32(0)))
+            if key in self.incidents and str(self.incidents[key].period) == period:
+                other_down -= int(self.incidents[key].outage_minutes)
+            year, month = _parse_period(period)
+            total = calendar.monthrange(year, month)[1] * 24 * 60
+            tier_leader = _tier(total, other_down + int(leader_facts["minutes"]), target_bps, severe_bps)
+            tier_mine = _tier(total, other_down + int(mine["minutes"]), target_bps, severe_bps)
+            return tier_leader == tier_mine
 
         facts = gl.vm.run_nondet(leader_fn, validator_fn)
 
@@ -363,12 +406,13 @@ Return only a JSON object with these keys:
         pkey = service_id + "|" + period
         down = min(int(self.downtime.get(pkey, u32(0))), total)
         uptime_bps = (total - down) * BPS // total
-        if uptime_bps < int(s.severe_bps):
-            tier, credit = "severe", int(s.severe_credit_bps)
-        elif uptime_bps < int(s.target_bps):
-            tier, credit = "breach", int(s.credit_bps)
+        tier = _tier(total, down, int(s.target_bps), int(s.severe_bps))
+        if tier == "severe":
+            credit = int(s.severe_credit_bps)
+        elif tier == "breach":
+            credit = int(s.credit_bps)
         else:
-            tier, credit = "ok", 0
+            credit = 0
         urls = self.period_incidents.get(pkey, None)
         return {
             "service_id": service_id,

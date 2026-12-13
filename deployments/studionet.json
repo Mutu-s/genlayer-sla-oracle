@@ -1,6 +1,6 @@
 {
   "network": "studionet",
-  "redeploy_status": "PENDING. The corrected source in this commit (exact billing binding) has NOT yet been redeployed. The contract address below is the SUPERSEDED tier-binding build and must be redeployed before the resubmission is complete.",
+  "contract": "0x54b60e0B12f19777e6f02D1E7895D8e05Da53Ef6",
   "steward_fix": {
     "rejection_2026_12_04": "The validator accepts different outage-minute totals when they currently produce the same tier, then stores those minutes for later billing. An accepted 20- or 30-minute first outage followed by the same 20-minute outage yields 40 or 50 monthly minutes, changing the credit from 0 to 1000 bps at a 99.90% October target. Bind the cumulative billing inputs so tolerated readings cannot change later credits.",
     "fix": "Every tolerance is removed from the billed path. The equivalence principle now binds the exact billed facts: the leader and each validator must agree on the same billing month AND the same outage minutes. Any difference in the billed minutes fails consensus, so the incident is re-filed / appealed instead of being silently paid. The stored cumulative total -- and every credit derived from it -- is therefore a pure function of consensus-exact integers, so a tolerated reading can no longer move a later credit. The earlier tier-binding patch (which only bound today's tier, not the stored input that feeds future months) is removed as insufficient.",
@@ -12,37 +12,47 @@
       "tests/test_sla_oracle.py::test_validator_accepts_clock_shift_same_billed_minutes (control: a clock shift that does not change month or minutes is still accepted)"
     ]
   },
-  "superseded_on_chain_build": {
-    "note": "Deployed from the earlier tier-binding source; kept for history. Does NOT contain the exact-binding fix above.",
-    "contract": "0xc4b5337479fCa64c7720da77452d9f8b4231a485",
-    "supersedes_rejected_contract": "0x52F888cBb84e2690fF9695574600CfFB0CdE4c3F",
-    "deployer": "0xde6F4E2EAD92BE954D5619E1C65B38d5F4E4B1Cc",
-    "deploy_tx": "0x511bf4ec3ed009570eecc6940c463a019dd98967b5ce8d06cc6c93d69e844f05",
-    "register_tx": "0x82d1d5022c4db02d17ce547a3bb88d56459188f576cdb2ec1240817ff55465a8",
-    "file_incident_tx": "0xa3c3f32dbbc1b2be3ca9a2c35309e78c7f7659c96d6158428b17dc31053a30ac",
-    "incident_url": "https://www.githubstatus.com/incidents/qn8mfv6q5hlx",
-    "incident": {
-      "affected": true,
-      "claimant": "0xde6F4E2EAD92BE954D5619E1C65B38d5F4E4B1Cc",
-      "end_utc": "2026-11-25T16:52",
-      "outage_minutes": 57,
-      "period": "2026-11",
-      "start_utc": "2026-11-25T15:55",
-      "summary": "A database load issue caused degraded performance and availability across multiple GitHub products, including API Requests (degraded at 16:21 UTC, mitigated at 16:33 UTC), and the incident was resolved",
-      "url": "https://www.githubstatus.com/incidents/qn8mfv6q5hlx"
+  "deployer": "0xde6F4E2EAD92BE954D5619E1C65B38d5F4E4B1Cc",
+  "deploy_tx": "0xe58acd3bb9005a3d542e466eaadd7f5eba0ab4fdedfe7ae59d4e026b02fe2a80",
+  "register_tx": "0x1e166a291f305df1a134542b5d9e7d30547866a4f6546d2215190f01a228446c",
+  "file_incident_tx": "0x4e4cca0444d9be3d0f979c99a67540f44ba9f5dce90e9064909dd626e2075ee5",
+  "service_registered": {
+    "service_id": "github-api",
+    "name": "GitHub API",
+    "status_domain": "githubstatus.com",
+    "target_bps": 9990,
+    "credit_bps": 1000,
+    "severe_bps": 9900,
+    "severe_credit_bps": 3000
+  },
+  "incident_url": "https://www.githubstatus.com/incidents/qn8mfv6q5hlx",
+  "incident": {
+    "affected": true,
+    "claimant": "0xde6F4E2EAD92BE954D5619E1C65B38d5F4E4B1Cc",
+    "start_utc": "2026-11-25T15:43",
+    "end_utc": "2026-11-25T16:36",
+    "outage_minutes": 53,
+    "period": "2026-11",
+    "summary": "A database write stall saturated a connection proxy, degrading several GitHub services including the GitHub API (errors averaging 2.09%, peaking at 4.4%), and recovery followed a database failover."
+  },
+  "report": {
+    "service_id": "github-api",
+    "period": "2026-11",
+    "minutes_in_period": 43200,
+    "downtime_minutes": 53,
+    "uptime_bps": 9987,
+    "target_bps": 9990,
+    "tier": "breach",
+    "credit_bps": 1000
+  },
+  "superseded_builds": [
+    {
+      "contract": "0xc4b5337479fCa64c7720da77452d9f8b4231a485",
+      "note": "tier-binding fix; only bound today's credit tier, not the stored cumulative input. Rejected 2026-12-04."
     },
-    "report": {
-      "credit_bps": 1000,
-      "downtime_minutes": 57,
-      "incidents": [
-        "https://www.githubstatus.com/incidents/qn8mfv6q5hlx"
-      ],
-      "minutes_in_period": 43200,
-      "period": "2026-11",
-      "service_id": "github-api",
-      "target_bps": 9990,
-      "tier": "breach",
-      "uptime_bps": 9986
+    {
+      "contract": "0x52F888cBb84e2690fF9695574600CfFB0CdE4c3F",
+      "note": "original build with a +/-10 min billed tolerance. Rejected 2026-11-27."
     }
-  }
+  ]
 }

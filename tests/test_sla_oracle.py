@@ -143,12 +143,14 @@ def test_implausible_extraction_rejected(direct_deploy, direct_vm, direct_owner)
 
 # -------------------------------------------------- validator consensus
 
-def test_validator_accepts_small_differences(direct_deploy, direct_vm, direct_owner):
+def test_validator_accepts_clock_shift_same_billed_minutes(direct_deploy, direct_vm, direct_owner):
+    """A sub-tolerance clock shift that changes neither the billing month nor the
+    outage minutes is still accepted: the credited amount is identical either way."""
     c = deploy(direct_deploy, direct_vm, direct_owner)
-    file(c, direct_vm)  # leader: 14:05 -> 15:35
+    file(c, direct_vm)  # leader: 14:05 -> 15:35 (90 min, October)
     direct_vm.clear_mocks()
     direct_vm.mock_web(STATUS, {"status": 200, "body": "same page"})
-    direct_vm.mock_llm(r".*", llm(start="2026-10-03T14:00", end="2026-10-03T15:40"))
+    direct_vm.mock_llm(r".*", llm(start="2026-10-03T14:02", end="2026-10-03T15:32"))  # 90 min, shifted 3 min
     assert direct_vm.run_validator() is True
 
 
@@ -177,16 +179,32 @@ def test_validator_rejects_outcome_flipping_within_tolerance(direct_deploy, dire
     assert direct_vm.run_validator() is False
 
 
-def test_validator_accepts_within_tolerance_same_tier(direct_deploy, direct_vm, direct_owner):
-    """Control: tolerance is preserved when the outcome does not change. Both
-    readings are well under the breach threshold (ok either way), so a small
-    difference is still accepted."""
+def test_validator_rejects_same_tier_duration_difference(direct_deploy, direct_vm, direct_owner):
+    """Even a duration difference that leaves *today's* tier unchanged (both well
+    under the breach threshold, 'ok' either way) is now rejected: the leader's
+    minutes would be frozen into storage and could flip a later month's credit
+    once more incidents accumulate. Only the exact billed minutes may be agreed."""
     c = deploy(direct_deploy, direct_vm, direct_owner)
     file(c, direct_vm, start="2026-10-03T14:05", end="2026-10-03T14:25")  # leader: 20 min -> ok
     direct_vm.clear_mocks()
     direct_vm.mock_web(STATUS, {"status": 200, "body": "same page"})
     direct_vm.mock_llm(r".*", llm(start="2026-10-03T14:05", end="2026-10-03T14:33"))  # 28 min -> ok
-    assert direct_vm.run_validator() is True
+    assert direct_vm.run_validator() is False
+
+
+def test_validator_binds_cumulative_storage_input(direct_deploy, direct_vm, direct_owner):
+    """Regression for the rejection: a first incident read as 30 vs 20 minutes is
+    the same tier *in isolation* (both 'ok'), but storing 30 instead of 20 lets a
+    later same-month incident push the monthly total from 40 (ok) to 50 (breach),
+    i.e. 0 vs 1000 bps at the 99.90% October target. The stored billing input must
+    be bound exactly, so the two readings must disagree even though, on their own,
+    they credit the same today."""
+    c = deploy(direct_deploy, direct_vm, direct_owner)
+    file(c, direct_vm, start="2026-10-03T14:05", end="2026-10-03T14:35")  # leader: 30 min -> ok alone
+    direct_vm.clear_mocks()
+    direct_vm.mock_web(STATUS, {"status": 200, "body": "same page"})
+    direct_vm.mock_llm(r".*", llm(start="2026-10-03T14:05", end="2026-10-03T14:25"))  # 20 min -> ok alone
+    assert direct_vm.run_validator() is False
 
 
 def test_validator_binds_outcome_against_accumulated_downtime(direct_deploy, direct_vm, direct_owner):

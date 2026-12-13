@@ -27,12 +27,12 @@ from genlayer.storage import DynArray, TreeMap
 
 BPS = 10_000
 MAX_PAGE_CHARS = 12_000
-# A validator accepts the leader's start/end if each lies within this many
-# minutes of its own reading (status pages round times or show local zones).
-TIME_TOLERANCE_MIN = 10
-# Extra slack on the derived outage length: max(absolute, % of the outage).
-DURATION_TOLERANCE_MIN = 10
-DURATION_TOLERANCE_PCT = 10
+# Nothing that feeds the monthly bill may carry a tolerance. Two validators
+# must agree on the *exact* billed facts -- the billing month and the outage
+# minutes -- or they disagree, and the incident is re-filed / appealed instead
+# of silently paid. A tolerated minute, even one that does not flip today's
+# tier, is frozen into storage and can change a *later* month's credit once
+# more incidents are added to the cumulative total.
 # A single incident longer than this is treated as implausible input.
 MAX_INCIDENT_MIN = 31 * 24 * 60
 # Upper bound for get_period_reports.
@@ -126,24 +126,29 @@ def _normalize_extraction(raw) -> dict:
 
 
 def _facts_equivalent(leader: dict, mine: dict) -> bool:
-    """Same verdict, and start/end/duration within tolerance. Summary is ignored."""
+    """Agree only when the *billed* facts are identical: same verdict, same
+    billing month, same outage minutes. Everything that is summed into the
+    monthly total must match exactly -- a tolerated difference, even one that
+    does not change today's tier, would be stored and could move a later
+    month's credit as further incidents accumulate. Summary wording and any
+    sub-minute clock shift that changes neither the month nor the minutes are
+    ignored."""
     if not isinstance(leader, dict) or leader.get("affected") != mine["affected"]:
         return False
     if not mine["affected"]:
-        return True  # both read "not this service": nothing will be counted
+        return True  # both read "not this service": nothing is ever counted
+    # The leader's stored minutes must be internally consistent with its own
+    # start/end (a leader cannot report times and an unrelated duration).
     ls, le = _parse_minute(leader.get("start")), _parse_minute(leader.get("end"))
-    ms, me = _parse_minute(mine["start"]), _parse_minute(mine["end"])
     if ls is None or le is None:
         return False
-    if abs((ls - ms).total_seconds()) > TIME_TOLERANCE_MIN * 60:
-        return False
-    if abs((le - me).total_seconds()) > TIME_TOLERANCE_MIN * 60:
-        return False
-    # The stored minutes must be the ones implied by the leader's own times.
     if leader.get("minutes") != int((le - ls).total_seconds() // 60):
         return False
-    slack = max(DURATION_TOLERANCE_MIN, mine["minutes"] * DURATION_TOLERANCE_PCT // 100)
-    return abs(leader["minutes"] - mine["minutes"]) <= slack
+    # Same billing month (the month decides which period is charged) ...
+    if str(leader.get("start", ""))[:7] != mine["start"][:7]:
+        return False
+    # ... and the exact same billed minutes. No tolerance on the money.
+    return int(leader["minutes"]) == int(mine["minutes"])
 
 
 def _tier(total_min: int, down_min: int, target_bps: int, severe_bps: int) -> str:
@@ -249,9 +254,7 @@ class SlaOracle(gl.contract.Contract):
         if key in self.incidents:
             _fail(ERR_EXPECTED, "incident already filed")
 
-        service_name = str(svc.name)  # plain copies for the nondet block
-        target_bps = int(svc.target_bps)
-        severe_bps = int(svc.severe_bps)
+        service_name = str(svc.name)  # plain copy for the nondet block
 
         def leader_fn() -> dict:
             try:
@@ -295,35 +298,13 @@ Return only a JSON object with these keys:
                 mine = leader_fn()
             except gl.vm.UserError:
                 return False  # leader produced facts, we could not: disagree
-            leader_facts = leader_res.calldata
-            if not _facts_equivalent(leader_facts, mine):
-                return False
-            if not mine["affected"]:
-                return True  # nothing is counted either way
-
-            # Bind the *credited outcome*, not merely the duration. Two readings
-            # that are within tolerance of each other can still sit on opposite
-            # sides of a credit threshold (e.g. 40 vs 50 minutes flipping a month
-            # from "ok" to "breach"), which would let the choice of leader decide
-            # the money. Require the leader's minutes and ours to fall in the same
-            # billing month and produce the same monthly tier for this service,
-            # given the downtime already counted from other incidents. Otherwise
-            # disagree, so the discrepancy is re-derived / appealed instead of paid.
-            if leader_facts["start"][:7] != mine["start"][:7]:
-                return False  # the same incident must fall in the same billing month
-            period = mine["start"][:7]
-            pkey = service_id + "|" + period
-            # Downtime from *other* incidents in the period. During real
-            # consensus this incident is not yet counted; exclude it defensively
-            # in case the method is re-run against committed state.
-            other_down = int(self.downtime.get(pkey, u32(0)))
-            if key in self.incidents and str(self.incidents[key].period) == period:
-                other_down -= int(self.incidents[key].outage_minutes)
-            year, month = _parse_period(period)
-            total = calendar.monthrange(year, month)[1] * 24 * 60
-            tier_leader = _tier(total, other_down + int(leader_facts["minutes"]), target_bps, severe_bps)
-            tier_mine = _tier(total, other_down + int(mine["minutes"]), target_bps, severe_bps)
-            return tier_leader == tier_mine
+            # Agree only when the billed facts (verdict, month, minutes) are
+            # identical. Because the stored minutes are now consensus-exact, the
+            # monthly cumulative total -- and every credit derived from it -- is a
+            # pure function of agreed integers, so a tolerated reading can never
+            # change a later credit. A genuine disagreement on the billed minutes
+            # fails consensus and the incident is re-filed / appealed, not paid.
+            return _facts_equivalent(leader_res.calldata, mine)
 
         facts = gl.vm.run_nondet(leader_fn, validator_fn)
 

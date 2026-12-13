@@ -23,8 +23,8 @@ anyone   ── file_incident(id, https://<status_domain>/incidents/…)
               ├─ every validator renders the page itself (gl.nondet.web.render)
               ├─ LLM → JSON facts {affects_service, resolved, start_utc, end_utc}
               ├─ facts normalised identically by leader and validators
-              └─ gl.vm.run_nondet: validator re-derives, compares within tolerance,
-                 and must agree on the same monthly credit tier (not just the minutes)
+              └─ gl.vm.run_nondet: validator re-derives and must agree on the
+                 exact billed facts — same billing month and same outage minutes
               │
               ▼ deterministic
            incident stored · minutes added to service|YYYY-MM ledger
@@ -36,9 +36,9 @@ anyone   ── get_period_report(id, "YYYY-MM") → uptime_bps, tier, credit_bp
 | Concern | How it is handled |
 |---|---|
 | Wording differs between models | Only structured facts are compared; `summary` is never compared |
-| Status pages round times / show local zones | Start and end must each be within **10 min**; times are converted to UTC before comparison |
-| Leader inflates the outage | Validators recompute duration from their own reading: must match within `max(10 min, 10 %)`, and the leader's stored minutes must equal `end − start` of its own times |
-| A within-tolerance difference changes the credit | The **credited outcome is bound, not just the duration**: the leader's minutes and the validator's own must fall in the same billing month and produce the same monthly tier (`ok`/`breach`/`severe`) for the service, given the downtime already counted that month. A tolerated difference that would flip the tier is rejected, so which validator leads can never decide the money — it is re-derived or appealed instead |
+| Status pages show local zones | Times are converted to UTC before anything is compared; a clock shift that changes neither the billing month nor the outage minutes is irrelevant to the bill and ignored |
+| Leader inflates the outage | Validators recompute the duration from their own reading and must match the leader's **exactly**; the leader's stored minutes must also equal `end − start` of its own times |
+| **No tolerance may feed the bill** | Everything summed into the monthly total — the billing month and the outage minutes — must be **identical** across leader and validators. A tolerated minute, even one that does not flip *today's* tier, is frozen into storage and could change a *later* month's credit once more incidents accumulate (e.g. a first incident stored as 30 vs 20 min turns a second same-month 20-min outage into 50 min / breach vs 40 min / ok — 1000 vs 0 bps). So any difference in the billed minutes fails consensus and the incident is re-filed or appealed, never silently paid. The credited outcome is therefore a pure function of consensus-exact integers |
 | Wrong verdict (unrelated incident counted) | `affects_service` must match exactly |
 | Unresolved incident, missing times, end ≤ start, > 1 month | Rejected with an `[EVIDENCE]` error; validators agree on a failure **only if they hit the same evidence error** |
 | Page could not be fetched | `[TRANSIENT]`; validators agree only if they also failed to fetch |
